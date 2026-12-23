@@ -1,8 +1,16 @@
 # Inicie a API com npm run dev antes de executar estas requisições.
 # Depois de cadastrar ou listar um recurso, cole o id retornado em resourceId.
-# O UUID abaixo é apenas um exemplo válido e não corresponde a um registro do seed.
+# Depois de criar uma reserva, cole o id retornado em reservationId.
+# Os UUIDs abaixo são exemplos de formato e não correspondem a registros do seed.
+# Substitua as datas por um intervalo futuro. Não use datas sem fuso ou sem segundos.
+# Os horários de exemplo estão em UTC (Z). Em query strings, um offset positivo
+# precisa codificar o sinal + como %2B. O README inclui datas dinâmicas em PowerShell.
 @baseUrl = http://127.0.0.1:3003
 @resourceId = 123e4567-e89b-42d3-a456-426614174000
+@reservationId = 123e4567-e89b-42d3-a456-426614174001
+@startsAt = 2030-01-10T10:00:00Z
+@endsAt = 2030-01-10T11:00:00Z
+@adjacentEndsAt = 2030-01-10T12:00:00Z
 
 ### Saúde da aplicação
 GET {{baseUrl}}/api/v1/health
@@ -56,7 +64,89 @@ Accept: application/json
   "description": null
 }
 
-### Inativar um recurso
+### Consultar disponibilidade — 200; não bloqueia nem guarda o horário
+GET {{baseUrl}}/api/v1/resources/{{resourceId}}/availability?startsAt={{startsAt}}&endsAt={{endsAt}}
+Accept: application/json
+
+### Criar reserva — 201; copie o id retornado para reservationId
+# O recurso deve estar ativo e o intervalo deve estar livre e no futuro.
+# Repita esta requisição sem cancelar para receber 409 por sobreposição.
+POST {{baseUrl}}/api/v1/reservations
+Content-Type: application/json
+Accept: application/json
+
+{
+  "resourceId": "{{resourceId}}",
+  "title": "Planejamento da equipe",
+  "requesterName": "Pessoa de demonstração",
+  "startsAt": "{{startsAt}}",
+  "endsAt": "{{endsAt}}"
+}
+
+### Conferir disponibilidade após reservar — available: false; reason: OVERLAP
+GET {{baseUrl}}/api/v1/resources/{{resourceId}}/availability?startsAt={{startsAt}}&endsAt={{endsAt}}
+Accept: application/json
+
+### Reserva adjacente — 201 se o horário seguinte também estiver livre
+# Começa exatamente no fim da primeira; o fim de um intervalo não está ocupado.
+# Preserve reservationId com o id da primeira reserva para o cancelamento abaixo.
+POST {{baseUrl}}/api/v1/reservations
+Content-Type: application/json
+Accept: application/json
+
+{
+  "resourceId": "{{resourceId}}",
+  "title": "Revisão do planejamento",
+  "requesterName": "Outra pessoa de demonstração",
+  "startsAt": "{{endsAt}}",
+  "endsAt": "{{adjacentEndsAt}}"
+}
+
+### Listar reservas com paginação
+GET {{baseUrl}}/api/v1/reservations?page=1&limit=10
+Accept: application/json
+
+### Listar reservas confirmadas de um recurso
+GET {{baseUrl}}/api/v1/reservations?resourceId={{resourceId}}&status=CONFIRMED&page=1&limit=10
+Accept: application/json
+
+### Consultar a primeira reserva — substitua reservationId antes de executar
+GET {{baseUrl}}/api/v1/reservations/{{reservationId}}
+Accept: application/json
+
+### Cancelar a primeira reserva — 200; status CANCELLED e cancelledAt preenchido
+# Sem corpo. A reserva deve ainda não ter começado.
+# Repetir retorna 200 e preserva a reserva já cancelada.
+POST {{baseUrl}}/api/v1/reservations/{{reservationId}}/cancel
+Accept: application/json
+
+### Conferir liberação do primeiro intervalo — available: true; reason: AVAILABLE
+# A reserva adjacente não bloqueia este intervalo.
+GET {{baseUrl}}/api/v1/resources/{{resourceId}}/availability?startsAt={{startsAt}}&endsAt={{endsAt}}
+Accept: application/json
+
+### Consultar histórico de cancelamentos
+GET {{baseUrl}}/api/v1/reservations?resourceId={{resourceId}}&status=CANCELLED&page=1&limit=10
+Accept: application/json
+
+### Intervalo invertido — resposta esperada: 400
+POST {{baseUrl}}/api/v1/reservations
+Content-Type: application/json
+Accept: application/json
+
+{
+  "resourceId": "{{resourceId}}",
+  "title": "Intervalo inválido",
+  "requesterName": "Pessoa de demonstração",
+  "startsAt": "{{endsAt}}",
+  "endsAt": "{{startsAt}}"
+}
+
+### Data sem fuso horário — resposta esperada: 400
+GET {{baseUrl}}/api/v1/resources/{{resourceId}}/availability?startsAt=2030-01-10T10:00:00&endsAt=2030-01-10T11:00:00
+Accept: application/json
+
+### Inativar um recurso — preserva as reservas existentes
 PATCH {{baseUrl}}/api/v1/resources/{{resourceId}}
 Content-Type: application/json
 Accept: application/json
@@ -65,9 +155,35 @@ Accept: application/json
   "active": false
 }
 
+### Disponibilidade do recurso inativo — available: false; reason: RESOURCE_INACTIVE
+GET {{baseUrl}}/api/v1/resources/{{resourceId}}/availability?startsAt={{startsAt}}&endsAt={{endsAt}}
+Accept: application/json
+
+### Reserva em recurso inativo — resposta esperada: 409
+POST {{baseUrl}}/api/v1/reservations
+Content-Type: application/json
+Accept: application/json
+
+{
+  "resourceId": "{{resourceId}}",
+  "title": "Tentativa em recurso inativo",
+  "requesterName": "Pessoa de demonstração",
+  "startsAt": "{{startsAt}}",
+  "endsAt": "{{endsAt}}"
+}
+
 ### Listar recursos inativos
 GET {{baseUrl}}/api/v1/resources?active=false&page=1&limit=10
 Accept: application/json
+
+### Reativar o recurso após a demonstração
+PATCH {{baseUrl}}/api/v1/resources/{{resourceId}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "active": true
+}
 
 ### PATCH vazio — resposta esperada: 400
 PATCH {{baseUrl}}/api/v1/resources/{{resourceId}}
