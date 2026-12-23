@@ -12,8 +12,11 @@ export class ReservationResponseDto {
   @ApiProperty({ example: 'Planejamento da equipe', minLength: 3, maxLength: 120 })
   title!: string;
 
-  @ApiProperty({ example: 'Roberto Felix', minLength: 3, maxLength: 100 })
+  @ApiProperty({ example: 'Roberto Felix', minLength: 3, maxLength: 100, description: 'Nome do usuário autenticado no momento da criação. Reservas anteriores à autenticação preservam o nome informado originalmente.' })
   requesterName!: string;
+
+  @ApiProperty({ type: String, format: 'uuid', nullable: true, example: 'cfca89eb-d8d6-4a9d-a158-c17eef75fa80', description: 'Usuário proprietário. Null somente em registros históricos anteriores à autenticação, visíveis apenas para administradores.' })
+  ownerId!: string | null;
 
   @ApiProperty({ type: String, format: 'date-time', example: reservationWindowExamples.startsAt, description: 'Início da reserva, normalizado em UTC.' })
   startsAt!: Date;

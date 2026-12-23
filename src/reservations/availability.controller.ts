@@ -1,5 +1,5 @@
 import { BadRequestException, Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
-import { ApiBadRequestResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
+import { ApiBadRequestResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiParam, ApiTags, ApiBearerAuth, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { AvailabilityResponseDto } from './dto/availability-response.dto';
 import { ReservationWindowDto } from './dto/reservation-window.dto';
 import { ReservationsService } from './reservations.service';
@@ -9,6 +9,8 @@ const resourceIdPipe = new ParseUUIDPipe({
 });
 
 @ApiTags('Disponibilidade')
+@ApiBearerAuth()
+@ApiUnauthorizedResponse({ description: 'Informe um token de acesso válido de um usuário ativo.' })
 @Controller('resources')
 export class AvailabilityController {
   constructor(private readonly reservationsService: ReservationsService) {}

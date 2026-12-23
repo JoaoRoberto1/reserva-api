@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, ReservationStatus } from '../generated/prisma/client';
+import { Prisma, ReservationStatus, UserRole } from '../generated/prisma/client';
 import { PrismaService } from '../database/prisma.service';
+import { AuthenticatedUser } from '../auth/current-user.decorator';
 import { AvailabilityResponseDto } from './dto/availability-response.dto';
 import { CreateReservationDto } from './dto/create-reservation.dto';
 import { ListReservationsQueryDto } from './dto/list-reservations-query.dto';
@@ -22,7 +23,7 @@ function isExclusionViolation(error: unknown, depth = 0): boolean {
 export class ReservationsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(dto: CreateReservationDto): Promise<ReservationResponseDto> {
+  async create(dto: CreateReservationDto, actor: AuthenticatedUser): Promise<ReservationResponseDto> {
     parseReservationWindow(dto.startsAt, dto.endsAt);
 
     try {
@@ -48,7 +49,8 @@ export class ReservationsService {
           data: {
             resourceId: dto.resourceId,
             title: dto.title,
-            requesterName: dto.requesterName,
+            requesterName: actor.name,
+            ownerId: actor.id,
             ...window,
           },
         });
@@ -59,9 +61,10 @@ export class ReservationsService {
     }
   }
 
-  async findAll(query: ListReservationsQueryDto): Promise<PaginatedReservationsResponseDto> {
+  async findAll(query: ListReservationsQueryDto, actor: AuthenticatedUser): Promise<PaginatedReservationsResponseDto> {
     const { page, limit, resourceId, status } = query;
     const where: Prisma.ReservationWhereInput = {
+      ...this.ownerFilter(actor),
       ...(resourceId !== undefined ? { resourceId } : {}),
       ...(status !== undefined ? { status } : {}),
     };
@@ -77,16 +80,20 @@ export class ReservationsService {
     return { data, meta: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
 
-  async findOne(id: string): Promise<ReservationResponseDto> {
-    const reservation = await this.prisma.reservation.findUnique({ where: { id } });
+  async findOne(id: string, actor: AuthenticatedUser): Promise<ReservationResponseDto> {
+    const reservation = await this.prisma.reservation.findFirst({ where: { id, ...this.ownerFilter(actor) } });
     if (!reservation) throw new NotFoundException('Reserva não encontrada.');
     return reservation;
   }
 
-  async cancel(id: string): Promise<ReservationResponseDto> {
+  async cancel(id: string, actor: AuthenticatedUser): Promise<ReservationResponseDto> {
     return this.prisma.$transaction(async (tx) => {
       // Lock before reading status so simultaneous cancellations share one result.
-      await tx.$queryRaw`SELECT "id" FROM "reservations" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "reservations" WHERE "id" = ${id}::uuid
+        AND (${actor.role === UserRole.ADMIN} OR "ownerId" = ${actor.id}::uuid) FOR UPDATE
+      `;
+      if (!locked.length) throw new NotFoundException('Reserva não encontrada.');
       const reservation = await tx.reservation.findUnique({ where: { id } });
       if (!reservation) throw new NotFoundException('Reserva não encontrada.');
       if (reservation.status === ReservationStatus.CANCELLED) return reservation;
@@ -125,5 +132,9 @@ export class ReservationsService {
       startsAt: { lt: window.endsAt },
       endsAt: { gt: window.startsAt },
     };
+  }
+
+  private ownerFilter(actor: AuthenticatedUser): Prisma.ReservationWhereInput {
+    return actor.role === UserRole.ADMIN ? {} : { ownerId: actor.id };
   }
 }

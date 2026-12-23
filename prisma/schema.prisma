@@ -18,6 +18,25 @@ enum ReservationStatus {
   CANCELLED
 }
 
+enum UserRole {
+  USER
+  ADMIN
+}
+
+model User {
+  id           String        @id @default(uuid()) @db.Uuid
+  name         String        @db.VarChar(100)
+  email        String        @unique @db.VarChar(254)
+  passwordHash String        @db.VarChar(255)
+  role         UserRole      @default(USER)
+  active       Boolean       @default(true)
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
+  reservations Reservation[]
+
+  @@map("users")
+}
+
 model Resource {
   id           String        @id @default(uuid()) @db.Uuid
   code         String        @unique @db.VarChar(32)
@@ -41,6 +60,9 @@ model Reservation {
   resource      Resource          @relation(fields: [resourceId], references: [id], onDelete: Restrict)
   title         String            @db.VarChar(120)
   requesterName String            @db.VarChar(100)
+  // Null is retained only for reservations created before authentication.
+  ownerId       String?           @db.Uuid
+  owner         User?             @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   startsAt      DateTime          @db.Timestamptz(3)
   endsAt        DateTime          @db.Timestamptz(3)
   status        ReservationStatus @default(CONFIRMED)
@@ -53,5 +75,6 @@ model Reservation {
   @@index([resourceId, startsAt])
   @@index([status, startsAt])
   @@index([createdAt, id])
+  @@index([ownerId, startsAt])
   @@map("reservations")
 }

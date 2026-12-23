@@ -18,7 +18,7 @@ test('health confirma uma consulta ao banco antes de informar disponibilidade', 
 
   try {
     assert.deepEqual(await module.get(HealthController).check(), {
-      status: 'ok', database: 'up', version: '0.2.0',
+      status: 'ok', database: 'up', version: '0.3.0',
     });
     assert.equal(calls, 1);
   } finally {
@@ -39,7 +39,7 @@ test('health retorna indisponibilidade 503 sem expor detalhes da falha do banco'
     await assert.rejects(module.get(HealthController).check(), (error: unknown) => {
       assert.ok(error instanceof ServiceUnavailableException);
       assert.equal(error.getStatus(), 503);
-      assert.deepEqual(error.getResponse(), { status: 'error', database: 'down', version: '0.2.0' });
+      assert.deepEqual(error.getResponse(), { status: 'error', database: 'down', version: '0.3.0' });
       assert.doesNotMatch(JSON.stringify(error.getResponse()), /connection|internal|refused/i);
       return true;
     });

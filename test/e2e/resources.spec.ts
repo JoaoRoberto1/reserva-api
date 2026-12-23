@@ -2,9 +2,10 @@ import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import request from 'supertest';
 import { createApp } from '../../src/app';
 import { PrismaService } from '../../src/database/prisma.service';
+import { UserRole } from '../../src/generated/prisma/client';
+import { createIdentity } from '../support/auth-fixture';
 
 const testDatabaseUrl =
   'postgresql://reserva_test:reserva_test_local@127.0.0.1:55433/reserva_test?schema=public';
@@ -25,10 +26,13 @@ test('API de recursos com PostgreSQL real', { timeout: 120_000 }, async (suite) 
   };
   let roomId = '';
   let equipmentId = '';
+  let adminId = '';
 
   try {
     await app.init();
-    const api = request(app.getHttpServer());
+    const identity = await createIdentity(app, UserRole.ADMIN);
+    adminId = identity.user.id;
+    const api = identity.api;
 
     await suite.test('POST retorna 201 e persiste o recurso normalizado no PostgreSQL', async () => {
       const response = await api.post('/api/v1/resources').send({
@@ -187,6 +191,7 @@ test('API de recursos com PostgreSQL real', { timeout: 120_000 }, async (suite) 
       if (createdIds.size > 0) {
         await prisma.resource.deleteMany({ where: { id: { in: [...createdIds] } } });
       }
+      if (adminId) await prisma.user.deleteMany({ where: { id: adminId } });
     } finally {
       await app.close();
     }

@@ -26,16 +26,4 @@ export class CreateReservationDto extends ReservationWindowDto {
   @NotContains('\u0000', { message: 'O título não pode conter o caractere nulo (U+0000).' })
   title!: string;
 
-  @ApiProperty({
-    example: 'Roberto Felix',
-    minLength: 3,
-    maxLength: 100,
-    description: 'Nome informado pelo solicitante. Espaços externos são removidos. Nesta etapa de demonstração, esse campo não representa uma identidade autenticada.',
-  })
-  @Transform(trimString)
-  @IsString({ message: 'O nome do solicitante deve ser um texto.' })
-  @MinLength(3, { message: 'O nome do solicitante deve ter pelo menos 3 caracteres.' })
-  @MaxLength(100, { message: 'O nome do solicitante deve ter no máximo 100 caracteres.' })
-  @NotContains('\u0000', { message: 'O nome do solicitante não pode conter o caractere nulo (U+0000).' })
-  requesterName!: string;
 }

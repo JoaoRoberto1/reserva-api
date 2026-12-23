@@ -1,11 +1,17 @@
 const { spawnSync } = require('node:child_process');
 const { readdirSync } = require('node:fs');
+const { randomBytes } = require('node:crypto');
 const path = require('node:path');
 
 const projectRoot = path.resolve(__dirname, '..');
 const databaseUrl =
   'postgresql://reserva_test:reserva_test_local@127.0.0.1:55433/reserva_test?schema=public';
-const env = { ...process.env, NODE_ENV: 'test', DATABASE_URL: databaseUrl };
+const env = {
+  ...process.env,
+  NODE_ENV: 'test',
+  DATABASE_URL: databaseUrl,
+  JWT_SECRET: randomBytes(32).toString('hex'),
+};
 
 function run(label, command, args) {
   console.log(`\n${label}`);

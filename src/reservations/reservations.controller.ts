@@ -8,7 +8,10 @@ import {
   ApiOperation,
   ApiParam,
   ApiTags,
+  ApiBearerAuth,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { AuthenticatedUser, CurrentUser } from '../auth/current-user.decorator';
 import { CreateReservationDto } from './dto/create-reservation.dto';
 import { ListReservationsQueryDto } from './dto/list-reservations-query.dto';
 import { PaginatedReservationsResponseDto, ReservationResponseDto } from './dto/reservation-response.dto';
@@ -19,6 +22,8 @@ const reservationIdPipe = new ParseUUIDPipe({
 });
 
 @ApiTags('Reservas')
+@ApiBearerAuth()
+@ApiUnauthorizedResponse({ description: 'Informe um token de acesso válido de um usuário ativo.' })
 @Controller('reservations')
 export class ReservationsController {
   constructor(private readonly reservationsService: ReservationsService) {}
@@ -26,46 +31,46 @@ export class ReservationsController {
   @Post()
   @ApiOperation({
     summary: 'Criar uma reserva',
-    description: 'Reserva um recurso ativo para um intervalo futuro [início, fim). Informe datas com segundos e fuso horário (Z ou ±HH:MM). Reservas consecutivas são permitidas; reservas confirmadas sobrepostas são recusadas, inclusive em solicitações simultâneas. O status inicial é CONFIRMED e não deve ser enviado no corpo. Demonstração local, ainda sem autenticação.',
+    description: 'Reserva um recurso ativo para um intervalo futuro [início, fim). Informe datas com segundos e fuso horário (Z ou ±HH:MM). Reservas consecutivas são permitidas; reservas confirmadas sobrepostas são recusadas, inclusive em solicitações simultâneas. O proprietário e seu nome vêm do usuário autenticado. Não envie ownerId, requesterName ou status no corpo.',
   })
   @ApiCreatedResponse({ description: 'Reserva confirmada.', type: ReservationResponseDto })
   @ApiBadRequestResponse({ description: 'Campos inválidos ou não reconhecidos, data sem fuso, início no passado ou fim não posterior ao início.' })
   @ApiNotFoundResponse({ description: 'Recurso não encontrado.' })
   @ApiConflictResponse({ description: 'Recurso inativo ou intervalo ocupado por outra reserva confirmada.' })
-  create(@Body() dto: CreateReservationDto): Promise<ReservationResponseDto> {
-    return this.reservationsService.create(dto);
+  create(@Body() dto: CreateReservationDto, @CurrentUser() actor: AuthenticatedUser): Promise<ReservationResponseDto> {
+    return this.reservationsService.create(dto, actor);
   }
 
   @Get()
-  @ApiOperation({ summary: 'Listar reservas', description: 'Retorna reservas paginadas. Os filtros de recurso e status podem ser combinados.' })
+  @ApiOperation({ summary: 'Listar reservas', description: 'Usuários recebem apenas suas próprias reservas; administradores recebem todas, incluindo registros históricos sem proprietário. Os filtros de recurso e status podem ser combinados.' })
   @ApiOkResponse({ description: 'Reservas e metadados da paginação.', type: PaginatedReservationsResponseDto })
   @ApiBadRequestResponse({ description: 'Paginação ou filtros inválidos.' })
-  findAll(@Query() query: ListReservationsQueryDto): Promise<PaginatedReservationsResponseDto> {
-    return this.reservationsService.findAll(query);
+  findAll(@Query() query: ListReservationsQueryDto, @CurrentUser() actor: AuthenticatedUser): Promise<PaginatedReservationsResponseDto> {
+    return this.reservationsService.findAll(query, actor);
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Consultar uma reserva' })
+  @ApiOperation({ summary: 'Consultar uma reserva', description: 'Acessível ao proprietário ou a administradores. Retorna 404 para reservas de outro usuário.' })
   @ApiParam({ name: 'id', format: 'uuid', description: 'Identificador da reserva.', example: 'cfca89eb-d8d6-4a9d-a158-c17eef75fa80' })
   @ApiOkResponse({ description: 'Reserva encontrada.', type: ReservationResponseDto })
   @ApiBadRequestResponse({ description: 'O identificador da reserva deve ser um UUID válido.' })
   @ApiNotFoundResponse({ description: 'Reserva não encontrada.' })
-  findOne(@Param('id', reservationIdPipe) id: string): Promise<ReservationResponseDto> {
-    return this.reservationsService.findOne(id);
+  findOne(@Param('id', reservationIdPipe) id: string, @CurrentUser() actor: AuthenticatedUser): Promise<ReservationResponseDto> {
+    return this.reservationsService.findOne(id, actor);
   }
 
   @Post(':id/cancel')
   @HttpCode(200)
   @ApiOperation({
     summary: 'Cancelar uma reserva',
-    description: 'Cancela uma reserva confirmada antes de seu início e libera o intervalo. A operação é idempotente: repetir o cancelamento retorna a reserva já cancelada sem alterar seu instante de cancelamento. Uma reserva confirmada já iniciada não pode ser cancelada. Não envie corpo nesta requisição.',
+    description: 'O proprietário ou um administrador pode cancelar antes do início e liberar o intervalo. Retorna 404 para reservas de outro usuário. A operação é idempotente: repetir o cancelamento retorna a reserva já cancelada sem alterar seu instante de cancelamento. Uma reserva confirmada já iniciada não pode ser cancelada. Não envie corpo nesta requisição.',
   })
   @ApiParam({ name: 'id', format: 'uuid', description: 'Identificador da reserva.', example: 'cfca89eb-d8d6-4a9d-a158-c17eef75fa80' })
   @ApiOkResponse({ description: 'Reserva cancelada, ou já estava cancelada.', type: ReservationResponseDto })
   @ApiBadRequestResponse({ description: 'O identificador da reserva deve ser um UUID válido.' })
   @ApiNotFoundResponse({ description: 'Reserva não encontrada.' })
   @ApiConflictResponse({ description: 'Uma reserva confirmada já iniciada não pode ser cancelada.' })
-  cancel(@Param('id', reservationIdPipe) id: string): Promise<ReservationResponseDto> {
-    return this.reservationsService.cancel(id);
+  cancel(@Param('id', reservationIdPipe) id: string, @CurrentUser() actor: AuthenticatedUser): Promise<ReservationResponseDto> {
+    return this.reservationsService.cancel(id, actor);
   }
 }

@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { Pool } from 'pg';
-import request from 'supertest';
 import { createApp } from '../../src/app';
 import { PrismaService } from '../../src/database/prisma.service';
+import { UserRole } from '../../src/generated/prisma/client';
+import { createIdentity } from '../support/auth-fixture';
 
 const testDatabaseUrl =
   'postgresql://reserva_test:reserva_test_local@127.0.0.1:55433/reserva_test?schema=public';
@@ -18,6 +19,7 @@ test('API de reservas e proteção de concorrência com PostgreSQL real', { time
   const prisma = app.get(PrismaService);
   const pool = new Pool({ connectionString: testDatabaseUrl, max: 4 });
   const createdResourceIds = new Set<string>();
+  let adminId = '';
   const prefix = `R${randomBytes(4).toString('hex').toUpperCase()}`;
   const baseTime = Math.ceil((Date.now() + 48 * hour) / hour) * hour;
   const window = (start = 0, end = 1) => ({
@@ -27,7 +29,9 @@ test('API de reservas e proteção de concorrência com PostgreSQL real', { time
 
   try {
     await app.init();
-    const api = request(app.getHttpServer());
+    const identity = await createIdentity(app, UserRole.ADMIN);
+    adminId = identity.user.id;
+    const api = identity.api;
     let resourceSequence = 0;
     async function createResource(active = true) {
       resourceSequence += 1;
@@ -40,7 +44,7 @@ test('API de reservas e proteção de concorrência com PostgreSQL real', { time
       return response.body.id as string;
     }
     const payload = (resourceId: string, start = 0, end = 1) => ({
-      resourceId, title: 'Planejamento de projeto', requesterName: 'Roberto Felix', ...window(start, end),
+      resourceId, title: 'Planejamento de projeto', ...window(start, end),
     });
     async function reserve(resourceId: string, start = 0, end = 1) {
       const response = await api.post('/api/v1/reservations').send(payload(resourceId, start, end));
@@ -60,12 +64,13 @@ test('API de reservas e proteção de concorrência com PostgreSQL real', { time
     await suite.test('POST cria reserva confirmada, normaliza textos e persiste datas UTC', async () => {
       const resourceId = await createResource();
       const response = await api.post('/api/v1/reservations').send({
-        ...payload(resourceId), title: '  Planejamento de projeto  ', requesterName: '  Roberto Felix  ',
+        ...payload(resourceId), title: '  Planejamento de projeto  ',
       });
       assert.equal(response.status, 201, JSON.stringify(response.body));
       assert.match(response.body.id, /^[0-9a-f-]{36}$/i);
       assert.equal(response.body.title, 'Planejamento de projeto');
       assert.equal(response.body.requesterName, 'Roberto Felix');
+      assert.equal(response.body.ownerId, adminId);
       assert.equal(response.body.status, 'CONFIRMED');
       assert.equal(response.body.cancelledAt, null);
       assert.equal(response.body.startsAt, window().startsAt);
@@ -361,7 +366,9 @@ test('API de reservas e proteção de concorrência com PostgreSQL real', { time
       assert.ok(document.paths['/api/v1/reservations/{id}/cancel'].post.responses['409']);
       assert.ok(document.paths['/api/v1/resources/{id}/availability'].get.responses['200']);
       const schema = document.components.schemas.CreateReservationDto;
-      assert.deepEqual([...schema.required].sort(), ['endsAt', 'requesterName', 'resourceId', 'startsAt', 'title']);
+      assert.deepEqual([...schema.required].sort(), ['endsAt', 'resourceId', 'startsAt', 'title']);
+      assert.equal(schema.properties.requesterName, undefined);
+      assert.equal(schema.properties.ownerId, undefined);
       assert.equal(schema.properties.startsAt.format, 'date-time');
       assert.equal(schema.properties.endsAt.format, 'date-time');
       assert.deepEqual([...document.components.schemas.ReservationStatus.enum].sort(), ['CANCELLED', 'CONFIRMED']);
@@ -373,6 +380,7 @@ test('API de reservas e proteção de concorrência com PostgreSQL real', { time
         await prisma.reservation.deleteMany({ where: { resourceId: { in: resourceIds } } });
         await prisma.resource.deleteMany({ where: { id: { in: resourceIds } } });
       }
+      if (adminId) await prisma.user.deleteMany({ where: { id: adminId } });
     } finally {
       await Promise.all([pool.end(), app.close()]);
     }

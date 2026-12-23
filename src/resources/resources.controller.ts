@@ -8,7 +8,12 @@ import {
   ApiOperation,
   ApiParam,
   ApiTags,
+  ApiBearerAuth,
+  ApiUnauthorizedResponse,
+  ApiForbiddenResponse,
 } from '@nestjs/swagger';
+import { Roles } from '../auth/roles.decorator';
+import { UserRole } from '../generated/prisma/client';
 import { CreateResourceDto } from './dto/create-resource.dto';
 import { ListResourcesQueryDto } from './dto/list-resources-query.dto';
 import { PaginatedResourcesResponseDto, ResourceResponseDto } from './dto/resource-response.dto';
@@ -20,12 +25,16 @@ const resourceIdPipe = new ParseUUIDPipe({
 });
 
 @ApiTags('Recursos')
+@ApiBearerAuth()
+@ApiUnauthorizedResponse({ description: 'Informe um token de acesso válido de um usuário ativo.' })
 @Controller('resources')
 export class ResourcesController {
   constructor(private readonly resourcesService: ResourcesService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Cadastrar um recurso', description: 'Cria uma sala ou equipamento com código único. Nesta primeira etapa, o cadastro é destinado ao ambiente local de demonstração.' })
+  @Roles(UserRole.ADMIN)
+  @ApiForbiddenResponse({ description: 'Somente administradores podem cadastrar recursos.' })
+  @ApiOperation({ summary: 'Cadastrar um recurso', description: 'Cria uma sala ou equipamento com código único. Requer permissão de administrador.' })
   @ApiCreatedResponse({ description: 'Recurso cadastrado.', type: ResourceResponseDto })
   @ApiBadRequestResponse({ description: 'Campos inválidos ou não reconhecidos.' })
   @ApiConflictResponse({ description: 'Já existe um recurso com o código informado.' })
@@ -52,6 +61,8 @@ export class ResourcesController {
   }
 
   @Patch(':id')
+  @Roles(UserRole.ADMIN)
+  @ApiForbiddenResponse({ description: 'Somente administradores podem atualizar recursos.' })
   @ApiOperation({ summary: 'Atualizar um recurso', description: 'Altera somente os campos enviados. Envie active: false para desativar o recurso ou description: null para limpar a descrição. É obrigatório enviar pelo menos um campo.' })
   @ApiParam({ name: 'id', format: 'uuid', description: 'Identificador do recurso.', example: '10c96d67-a31c-4daf-983e-03a0a6515840' })
   @ApiOkResponse({ description: 'Recurso atualizado.', type: ResourceResponseDto })

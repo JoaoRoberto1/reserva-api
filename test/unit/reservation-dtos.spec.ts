@@ -11,7 +11,6 @@ import { ReservationWindowDto } from '../../src/reservations/dto/reservation-win
 const reservation = {
   resourceId: randomUUID(),
   title: 'Planejamento da equipe',
-  requesterName: 'Roberto Felix',
   startsAt: '2028-02-29T09:00:00.000Z',
   endsAt: '2028-02-29T10:00:00.000Z',
 };
@@ -22,13 +21,12 @@ async function inspect<T extends object>(dto: ClassConstructor<T>, input: object
   return { value, errors: errors.map((error) => error.property) };
 }
 
-test('reserva normaliza título e solicitante sem alterar os instantes informados', async () => {
+test('reserva normaliza título sem alterar os instantes informados', async () => {
   const { value, errors } = await inspect(CreateReservationDto, {
-    ...reservation, title: `  ${reservation.title}  `, requesterName: `  ${reservation.requesterName}  `,
+    ...reservation, title: `  ${reservation.title}  `,
   });
   assert.deepEqual(errors, []);
   assert.equal(value.title, reservation.title);
-  assert.equal(value.requesterName, reservation.requesterName);
   assert.equal(value.startsAt, reservation.startsAt);
   assert.equal(value.endsAt, reservation.endsAt);
 });
@@ -46,19 +44,18 @@ test('reserva valida UUID e comprimentos depois da normalização', async () => 
   for (const [field, invalidValues] of [
     ['resourceId', ['not-a-uuid', '', 123]],
     ['title', ['  ', 'ab', 'a'.repeat(121), false]],
-    ['requesterName', ['  ', 'ab', 'a'.repeat(101), {}]],
   ] as const) {
     for (const value of invalidValues) {
       assert.ok((await inspect(CreateReservationDto, { ...reservation, [field]: value })).errors.includes(field), `${field}: ${String(value)}`);
     }
   }
   assert.deepEqual((await inspect(CreateReservationDto, {
-    ...reservation, title: 'a'.repeat(120), requesterName: 'a'.repeat(100),
+    ...reservation, title: 'a'.repeat(120),
   })).errors, []);
 });
 
-test('reserva não permite que o cliente defina status ou cancelamento', async () => {
-  for (const [field, value] of [['status', 'CONFIRMED'], ['status', 'UNKNOWN'], ['cancelledAt', null], ['id', randomUUID()], ['unknown', true]]) {
+test('reserva não permite que o cliente defina solicitante, dono, status ou cancelamento', async () => {
+  for (const [field, value] of [['requesterName', 'Outra pessoa'], ['ownerId', randomUUID()], ['status', 'CONFIRMED'], ['status', 'UNKNOWN'], ['cancelledAt', null], ['id', randomUUID()], ['unknown', true]]) {
     assert.ok((await inspect(CreateReservationDto, { ...reservation, [String(field)]: value })).errors.includes(String(field)), String(field));
   }
 });

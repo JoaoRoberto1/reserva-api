@@ -20,8 +20,10 @@ export async function createApp(options: NestApplicationOptions = {}): Promise<I
 
   const config = new DocumentBuilder()
     .setTitle('Reserva API')
-    .setDescription('API para reservas de salas e equipamentos. Consulte recursos e disponibilidade, crie reservas e cancele antes do início. Datas exigem fuso horário e são retornadas em UTC. O PostgreSQL impede reservas confirmadas sobrepostas, inclusive em requisições simultâneas. Demonstração local; autenticação e permissões ficam para uma próxima etapa.')
-    .setVersion('0.2.0')
+    .setDescription('API para reservas de salas e equipamentos com autenticação. Cadastre uma conta ou faça login e use Authorize para informar o accessToken. Usuários gerenciam suas próprias reservas; administradores também gerenciam recursos e acessam todas as reservas. Datas exigem fuso horário e são retornadas em UTC. O PostgreSQL impede reservas confirmadas sobrepostas. Demonstração local.')
+    .setVersion('0.3.0')
+    .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'Cole somente o accessToken retornado pelo login ou cadastro. Validade: 15 minutos.' })
+    .addTag('Autenticação', 'Cadastro, login e consulta do usuário autenticado.')
     .addTag('Recursos', 'Cadastro e consulta de salas e equipamentos.')
     .addTag('Disponibilidade', 'Consulta de períodos livres por recurso, sem bloquear o horário.')
     .addTag('Reservas', 'Criação, consulta e cancelamento de reservas.')
@@ -30,7 +32,7 @@ export async function createApp(options: NestApplicationOptions = {}): Promise<I
   SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, config), {
     jsonDocumentUrl: '/docs-json',
     customSiteTitle: 'Reserva API — Documentação',
-    swaggerOptions: { defaultModelsExpandDepth: 0, displayRequestDuration: true },
+    swaggerOptions: { defaultModelsExpandDepth: 0, displayRequestDuration: true, persistAuthorization: false },
   });
   return app;
 }
