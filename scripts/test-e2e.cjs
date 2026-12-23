@@ -1,4 +1,5 @@
 const { spawnSync } = require('node:child_process');
+const { readdirSync } = require('node:fs');
 const path = require('node:path');
 
 const projectRoot = path.resolve(__dirname, '..');
@@ -38,6 +39,13 @@ run('Aplicando migrações no banco de testes...', process.execPath, [
 run('Compilando testes...', process.execPath, [
   'node_modules/typescript/bin/tsc', '-p', 'tsconfig.test.json',
 ]);
-run('Executando testes HTTP com PostgreSQL real...', process.execPath, [
-  '--test', 'dist-test/test/e2e/resources.spec.js',
-]);
+const testDirectory = path.join(projectRoot, 'dist-test', 'test', 'e2e');
+const testFiles = readdirSync(testDirectory)
+  .filter((file) => file.endsWith('.spec.js'))
+  .sort()
+  .map((file) => path.join(testDirectory, file));
+if (testFiles.length === 0) {
+  console.error('Nenhum teste E2E compilado foi encontrado.');
+  process.exit(1);
+}
+run('Executando testes HTTP com PostgreSQL real...', process.execPath, ['--test', ...testFiles]);
