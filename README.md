@@ -1,21 +1,53 @@
 # Reserva API
 
-Backend para gerenciar salas e equipamentos e reservar esses recursos sem conflitos de horário, inclusive quando as solicitações chegam simultaneamente. O projeto é desenvolvido em pequenas entregas, com revisão a cada etapa.
+Backend para gerenciar salas e equipamentos e reservar esses recursos sem conflitos de horário, inclusive quando as solicitações chegam simultaneamente. Projeto de portfólio para execução e demonstração locais, sem hospedagem ou deploy.
 
 **Etapa atual — 0.3.0:** autenticação com JWT, permissões de usuário e administrador e reservas vinculadas à identidade autenticada. A API mantém cadastro de recursos, disponibilidade, criação e cancelamento de reservas, validação de entradas, documentação OpenAPI e proteção contra sobreposição no PostgreSQL.
+
+A preparação da demonstração inclui execução completa com Docker Compose e um workflow de integração contínua para verificar código, testes e build. A apresentação do projeto e o roteiro de capturas estão em [docs/portfolio.md](docs/portfolio.md).
+
+<img src="docs/images/swagger-overview.webp" alt="Visão geral real do Swagger da Reserva API 0.3.0, com grupos de autenticação, recursos, disponibilidade e reservas." width="560">
+
+Capturas da execução local: [visão geral do Swagger](docs/images/swagger-overview.webp), [consulta de recursos](docs/images/swagger-resources-response.webp) e [consulta de disponibilidade](docs/images/swagger-availability-response.webp). As duas consultas mostram respostas reais `200` de operações `GET`.
 
 ## Tecnologias
 
 - NestJS 12 e TypeScript 5.9 para a aplicação e os contratos HTTP.
 - PostgreSQL 17 e Prisma 7 para persistência e migrações.
 - JWT para autenticação e Argon2id para o armazenamento de senhas como hashes.
-- Docker Compose para os bancos de desenvolvimento e de testes.
+- Docker e Docker Compose para executar a API e os bancos de desenvolvimento e de testes.
 - Swagger/OpenAPI para explorar e executar requisições.
 - Node.js Test Runner, Nest Testing e Supertest para os testes.
+- GitHub Actions para a configuração de integração contínua, sem publicação.
 
 ## Executar localmente
 
 Requisitos: Node.js 24.11 ou superior, npm e Docker com suporte a Compose. Execute os comandos abaixo na raiz do repositório, com o Docker em funcionamento.
+
+Escolha uma das duas formas de executar a API. Ambas usam o mesmo banco local e o endereço `http://127.0.0.1:3003/docs`.
+
+### API e banco com Docker Compose
+
+```powershell
+npm ci
+npm run setup:local
+npm run docker:up
+npm run docker:seed
+```
+
+Se a API já estiver rodando com `npm run dev` ou `npm start`, encerre esse processo antes de executar `docker:up`: os dois modos usam a porta `3003`. Não é necessário parar ou recriar o PostgreSQL existente.
+
+`docker:up` usa o profile `app`, constrói a imagem, aguarda o PostgreSQL, executa as migrações pelo serviço `migrate` e inicia o serviço `api`. A aplicação só começa após as migrações terminarem com sucesso. `docker:seed` executa o seed em um container temporário, usando as mesmas credenciais e o mesmo banco; os registros existentes são preservados.
+
+Para encerrar a API em container:
+
+```powershell
+npm run docker:down
+```
+
+Esse comando para somente o serviço `api`; não remove o banco nem seu volume. Para executar a API pelo Node.js depois, siga os passos do modo Node abaixo, incluindo a geração do cliente Prisma e o build: `docker:up` compila dentro da imagem e não cria `dist` no computador. Para aplicar alterações no código ao modo Docker, execute novamente `npm run docker:up`, que reconstrói a imagem.
+
+### API pelo Node.js e banco com Docker
 
 ```powershell
 npm ci
@@ -28,13 +60,17 @@ npm run db:seed
 npm run dev
 ```
 
+Se o serviço `api` do Compose estiver rodando, execute `npm run docker:down` antes de iniciar este modo. `npm run dev` mantém o processo de desenvolvimento com recompilação; `npm start` executa o build já gerado.
+
+### Configuração e dados de demonstração
+
 Use `npm ci` para instalar as versões registradas no `package-lock.json`. O comando `setup:local` cria o `.env` a partir do exemplo, caso ainda não exista, e preenche somente os valores ausentes ou vazios de `JWT_SECRET` e das variáveis `SEED_ADMIN_*`. Ele gera um segredo JWT e uma senha aleatórios, preserva configurações existentes e não imprime os segredos. O `.env` é ignorado pelo Git.
 
 O seed adiciona três recursos fictícios e pode ser executado novamente sem duplicá-los ou sobrescrever alterações feitas neles. Com as variáveis `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` e, opcionalmente, `SEED_ADMIN_NAME` configuradas, também cria uma conta `ADMIN`. As credenciais geradas pelo `setup:local` ficam nessas variáveis do `.env`; use-as para fazer login pelo Swagger.
 
 Criar um administrador é opcional: sem essas credenciais, o seed cria somente recursos. A senha deve ter de 12 a 128 caracteres; o nome padrão, quando omitido, é `Administrador Demo`. O `setup:local` preenche o e-mail `admin@reserva.local` e o nome `Administrador Demo` quando estiverem vazios. Repetir o seed não altera nome, senha ou papel de contas existentes e não promove uma conta `USER`; escolha um e-mail ainda não cadastrado para criar o administrador.
 
-Se você já executou as etapas anteriores, mantenha o `.env` e o banco existentes. Com o Docker em funcionamento, atualize as dependências, complete a configuração local, aplique a migração e reinicie a API:
+Se você já executou as etapas anteriores, mantenha o `.env` e o banco existentes. No modo Docker, repita a sequência `npm ci`, `npm run setup:local`, `npm run docker:up` e `npm run docker:seed`. Para continuar pelo Node.js, atualize as dependências, complete a configuração local, aplique as migrações e reinicie a API:
 
 ```powershell
 npm ci
@@ -60,7 +96,9 @@ Para configurar manualmente, copie o `.env.example` somente se não houver `.env
 | PostgreSQL de desenvolvimento | `127.0.0.1:55432` |
 | PostgreSQL descartável de testes | `127.0.0.1:55433` |
 
-O Compose executa apenas o banco; a API roda pelo Node.js. A aplicação permanece uma demonstração local, com API e portas dos bancos limitadas a `127.0.0.1`. As credenciais de banco do `.env.example` são exclusivas desse ambiente. A configuração para publicação será uma etapa separada.
+A aplicação permanece local nos dois modos. A porta da API publicada pelo Docker é `127.0.0.1:3003`; dentro do container, ela escuta em `0.0.0.0` somente com `CONTAINERIZED=true`. Essa configuração permite a comunicação do Docker sem expor a API na rede do computador. As portas dos bancos também ficam limitadas a `127.0.0.1`. As credenciais de banco do `.env.example` são exclusivas desse ambiente.
+
+O `.env` fornece configurações em tempo de execução. Ele não é copiado para a imagem nem enviado ao Git, e os segredos não são argumentos de build. A imagem executa a API com usuário sem privilégios de root.
 
 ## Revisar pelo Swagger
 
@@ -276,12 +314,20 @@ npm run build
 
 O serviço de banco de testes pertence ao profile `test` do Compose e não é iniciado pelo comando de desenvolvimento `npm run db:up`.
 
-Na versão 0.3.0, passaram 31 testes unitários e 50 cenários de integração com PostgreSQL real (o Node também conta os três agrupadores, exibindo 53 no total E2E). A cobertura inclui autenticação, permissões, isolamento entre usuários, reservas legadas, limites de tentativas e a proteção contra conflitos de horário. A checagem de tipos e o build também passaram.
+Na verificação local da versão 0.3.0, passaram 38 testes unitários e 50 cenários de integração com PostgreSQL real (o Node também conta os três agrupadores, exibindo 53 no total E2E). A cobertura inclui autenticação, permissões, isolamento entre usuários, reservas legadas, limites de tentativas, configuração do ambiente e proteção contra conflitos de horário. A checagem de tipos e o build local também passaram.
+
+As imagens Docker foram compiladas com Node.js 24.24.0. API e PostgreSQL ficaram saudáveis, sem migrações pendentes. A execução de `docker:seed` preservou o banco de demonstração com um administrador, três recursos e nenhuma reserva. As capturas do Swagger registram a aplicação em execução e respostas reais de consultas.
+
+### Integração contínua
+
+O workflow em [.github/workflows/ci.yml](.github/workflows/ci.yml) configura as verificações com Node.js 24: instalação das dependências, checagem de tipos, testes unitários, testes de integração com PostgreSQL real, build da API e construção das imagens Docker. Ele não publica imagens, não hospeda a API e não faz deploy.
+
+Os resultados registrados acima são locais. Consulte a aba [Actions](https://github.com/JoaoRoberto1/reserva-api/actions) do repositório para verificar o estado de cada execução remota após um push.
 
 O CLI, o cliente e o adapter do Prisma estão fixados na versão 7.10.1. Os overrides de `effect` e `mysql2` atualizam dependências transitivas do CLI para versões corrigidas, mantendo essa linha do Prisma.
 
-## Próximas etapas
+## Escopo da demonstração
 
-Após a revisão da autenticação, a próxima entrega poderá preparar a aplicação para publicação e revisar a configuração do ambiente. Isso ainda não está implementado. Não há interface de usuário final, integração de pagamentos, recuperação de senha, refresh token ou revogação individual de tokens; o Swagger é a interface de documentação e revisão da API.
+O projeto termina como demonstração local de backend para portfólio. Não haverá hospedagem ou deploy. Não há interface de usuário final, integração de pagamentos, recuperação de senha, refresh token ou revogação individual de tokens; o Swagger é a interface de documentação e revisão da API.
 
-A arquitetura atual, o controle de acesso e a proteção contra conflitos estão descritos em [docs/architecture.md](docs/architecture.md).
+A arquitetura atual, o controle de acesso e a proteção contra conflitos estão descritos em [docs/architecture.md](docs/architecture.md). Os textos em português e inglês para apresentar o projeto e o roteiro de evidências visuais estão em [docs/portfolio.md](docs/portfolio.md).

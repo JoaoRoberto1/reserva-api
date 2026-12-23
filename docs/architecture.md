@@ -22,7 +22,7 @@ As senhas são armazenadas como hashes Argon2id, com memória de 19.456 KiB, dua
 
 O cliente envia `Authorization: Bearer <accessToken>` nas rotas protegidas. A aplicação verifica o token e utiliza a identidade autenticada para aplicar as permissões. `GET /auth/me` retorna somente `id`, `name`, `email` e `role`. Login inválido recebe uma resposta genérica, sem diferenciar e-mail inexistente de senha incorreta. Hashes de senha não são expostos pela API.
 
-Cadastro e login têm limites por IP de 5 e 10 requisições por minuto, respectivamente, com resposta `429` quando excedidos. Os contadores ficam na memória de cada processo e são reiniciados com ele. A configuração local não habilita confiança em cabeçalhos de proxy. Uma publicação com proxy ou múltiplas instâncias exigirá revisão explícita dessa configuração e do armazenamento dos contadores.
+Cadastro e login têm limites por IP de 5 e 10 requisições por minuto, respectivamente, com resposta `429` quando excedidos. Os contadores ficam na memória de cada processo e são reiniciados com ele. A configuração local não habilita confiança em cabeçalhos de proxy nem compartilha contadores entre instâncias; o projeto executa uma única instância local.
 
 | Operação | `USER` | `ADMIN` |
 | --- | --- | --- |
@@ -63,12 +63,35 @@ A migração de autenticação acrescenta usuários, papéis e a associação op
 
 Use `npm run db:migrate`, que executa `prisma migrate deploy`, para aplicar as migrações versionadas. Ao criar migrações futuras, preserve a extensão e a restrição de exclusão e revise o SQL gerado. Não substitua as migrações por `prisma db push` nem resete o banco para atualizar esta etapa.
 
-A API local usa `127.0.0.1:3003`. O PostgreSQL de desenvolvimento usa `55432`; os testes HTTP usam um PostgreSQL descartável em `55433`, com as mesmas migrações. As portas dos bancos também ficam limitadas a `127.0.0.1`.
+A API local usa `127.0.0.1:3003`, executada pelo Node.js ou pelo serviço `api` do Docker Compose. Os dois modos usam o mesmo banco de desenvolvimento e não podem ocupar a porta simultaneamente. O PostgreSQL de desenvolvimento usa `55432`; os testes HTTP usam um PostgreSQL descartável em `55433`, com as mesmas migrações. As portas dos bancos também ficam limitadas a `127.0.0.1`.
 
 O comando `setup:local` cria o `.env` quando necessário e completa somente valores ausentes ou vazios para o segredo JWT e o administrador de demonstração. Valores aleatórios são gravados somente nesse arquivo ignorado pelo Git, sem aparecer na saída do comando. O `db:seed` cria recursos e, quando configurada, a conta administrativa; ele preserva dados existentes. Trocar `JWT_SECRET` invalida tokens anteriores, enquanto alterar uma senha no `.env` e repetir o seed não modifica a senha de uma conta já criada.
 
 Os testes de concorrência precisam executar contra PostgreSQL real para verificar a restrição do banco, além das regras testadas isoladamente. Os comandos e o roteiro de demonstração estão no [README](../README.md).
 
+## Execução em container
+
+O Dockerfile separa instalação e compilação da execução final em múltiplos estágios. O processo da API usa um usuário sem privilégios de root. O `.env` e seus segredos ficam fora do contexto copiado para a imagem; as configurações são fornecidas em tempo de execução.
+
+O profile `app` do Compose coordena a sequência local:
+
+```mermaid
+flowchart LR
+    Database[PostgreSQL saudável] --> Migrate[Serviço migrate aplica migrações]
+    Migrate --> API[Serviço api inicia]
+    API --> Local[127.0.0.1:3003 no computador]
+```
+
+O serviço `migrate` precisa concluir com sucesso antes de a API iniciar. Ele aplica as migrações versionadas e preserva o banco existente. O serviço `api` se conecta ao PostgreSQL pelo nome do serviço na rede do Compose. A porta publicada no computador permanece `127.0.0.1:3003`; somente o processo dentro do container aceita `HOST=0.0.0.0`, condicionado a `CONTAINERIZED=true`. Fora desse modo, a configuração mantém os hosts de loopback.
+
+`npm run docker:up` constrói e inicia a aplicação. `npm run docker:seed` usa um container temporário do serviço de migrações para preparar os dados de demonstração. `npm run docker:down` para a API sem excluir o banco ou remover seu volume. Nenhum desses comandos publica a imagem ou envia os dados para outro ambiente.
+
+## Verificações automatizadas
+
+O workflow do GitHub Actions configura Node.js 24 e executa checagem de tipos, testes unitários, testes de integração com PostgreSQL real, build da API e construção das imagens Docker. Ele verifica o repositório; não contém etapas de deploy ou publicação de imagens. Os resultados de cada execução ficam na aba Actions do repositório.
+
+A verificação local aprovou 38 testes unitários, 50 cenários de integração, checagem de tipos e build. As imagens foram construídas com Node.js 24.24.0; API e PostgreSQL ficaram saudáveis e as migrações não apresentaram pendências. O seed em container preservou um administrador, três recursos e nenhuma reserva no banco de demonstração. Os resultados de CI remota devem ser conferidos separadamente na aba Actions.
+
 ## Limites desta etapa
 
-Não há edição do horário de uma reserva: cancele a existente e crie outra. Também não há exclusão do histórico, criação de reservas para terceiros, gerenciamento de contas, recuperação de senha, refresh token ou revogação individual de tokens. O acesso expira após 15 minutos e exige novo login. A aplicação permanece uma demonstração local; configuração para publicação e operação em múltiplas instâncias fica para uma próxima etapa.
+Não há edição do horário de uma reserva: cancele a existente e crie outra. Também não há exclusão do histórico, criação de reservas para terceiros, gerenciamento de contas, recuperação de senha, refresh token ou revogação individual de tokens. O acesso expira após 15 minutos e exige novo login. O escopo é uma demonstração local de backend para portfólio, sem frontend, hospedagem ou deploy.
