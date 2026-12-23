@@ -20,9 +20,11 @@ export async function createApp(options: NestApplicationOptions = {}): Promise<I
 
   const config = new DocumentBuilder()
     .setTitle('Reserva API')
-    .setDescription('API para reservas de salas e equipamentos. Etapa 1: cadastro e consulta de recursos. Demonstração local; reservas e autenticação serão implementadas nas próximas etapas.')
-    .setVersion('0.1.0')
-    .addTag('Recursos', 'Salas e equipamentos disponíveis para futuras reservas.')
+    .setDescription('API para reservas de salas e equipamentos. Consulte recursos e disponibilidade, crie reservas e cancele antes do início. Datas exigem fuso horário e são retornadas em UTC. O PostgreSQL impede reservas confirmadas sobrepostas, inclusive em requisições simultâneas. Demonstração local; autenticação e permissões ficam para uma próxima etapa.')
+    .setVersion('0.2.0')
+    .addTag('Recursos', 'Cadastro e consulta de salas e equipamentos.')
+    .addTag('Disponibilidade', 'Consulta de períodos livres por recurso, sem bloquear o horário.')
+    .addTag('Reservas', 'Criação, consulta e cancelamento de reservas.')
     .addTag('Status', 'Disponibilidade da aplicação e do PostgreSQL.')
     .build();
   SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, config), {

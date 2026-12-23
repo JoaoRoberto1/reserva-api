@@ -13,18 +13,45 @@ enum ResourceType {
   EQUIPMENT
 }
 
+enum ReservationStatus {
+  CONFIRMED
+  CANCELLED
+}
+
 model Resource {
-  id          String       @id @default(uuid()) @db.Uuid
-  code        String       @unique @db.VarChar(32)
-  name        String       @db.VarChar(100)
-  type        ResourceType
-  location    String       @db.VarChar(120)
-  description String?      @db.VarChar(1000)
-  active      Boolean      @default(true)
-  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+  id           String        @id @default(uuid()) @db.Uuid
+  code         String        @unique @db.VarChar(32)
+  name         String        @db.VarChar(100)
+  type         ResourceType
+  location     String        @db.VarChar(120)
+  description  String?       @db.VarChar(1000)
+  active       Boolean       @default(true)
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
+  reservations Reservation[]
 
   @@index([type, active])
   @@index([createdAt, id])
   @@map("resources")
+}
+
+model Reservation {
+  id            String            @id @default(uuid()) @db.Uuid
+  resourceId    String            @db.Uuid
+  resource      Resource          @relation(fields: [resourceId], references: [id], onDelete: Restrict)
+  title         String            @db.VarChar(120)
+  requesterName String            @db.VarChar(100)
+  startsAt      DateTime          @db.Timestamptz(3)
+  endsAt        DateTime          @db.Timestamptz(3)
+  status        ReservationStatus @default(CONFIRMED)
+  cancelledAt   DateTime?         @db.Timestamptz(3)
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime          @updatedAt @db.Timestamptz(3)
+
+  // The migration also defines CHECKs and the GiST exclusion constraint.
+  // Preserve reservations_no_overlap when adding future migrations.
+  @@index([resourceId, startsAt])
+  @@index([status, startsAt])
+  @@index([createdAt, id])
+  @@map("reservations")
 }
