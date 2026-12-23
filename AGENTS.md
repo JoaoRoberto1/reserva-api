@@ -1,7 +1,7 @@
 # Fluxo de trabalho
 
 - Trabalhar em etapas pequenas e parar para o usuário revisar antes de ampliar o escopo.
-- A etapa atual adiciona consulta de disponibilidade, criação, listagem e cancelamento de reservas, com proteção contra sobreposição de horários no PostgreSQL e testes de concorrência. Autenticação e permissões ficam para a próxima etapa.
+- A etapa atual adiciona autenticação, permissões de usuário e administrador e vínculo das reservas ao usuário autenticado. Preservar as reservas antigas sem inventar proprietários; publicação fica para uma próxima etapa.
 - O projeto é somente backend. A interface Swagger serve para documentar e testar a API.
 - Executar commits e pushes somente quando o usuário pedir explicitamente.
 - Quando autorizados, seguir a sequência: um commit, seu push, próximo commit, seu push. Confirmar cada push antes de criar outro commit.

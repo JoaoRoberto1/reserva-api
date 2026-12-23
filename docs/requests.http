@@ -1,4 +1,9 @@
 # Inicie a API com npm run dev antes de executar estas requisições.
+# Cadastre um usuário ou faça login e cole o accessToken em userToken.
+# Para administrar recursos, faça login com SEED_ADMIN_EMAIL/SEED_ADMIN_PASSWORD
+# do .env local e cole esse accessToken em adminToken. Nunca versione tokens reais.
+# No Swagger Authorize, cole somente o token, sem o prefixo Bearer.
+# Os tokens expiram em 15 minutos; faça login novamente quando necessário.
 # Depois de cadastrar ou listar um recurso, cole o id retornado em resourceId.
 # Depois de criar uma reserva, cole o id retornado em reservationId.
 # Os UUIDs abaixo são exemplos de formato e não correspondem a registros do seed.
@@ -6,6 +11,9 @@
 # Os horários de exemplo estão em UTC (Z). Em query strings, um offset positivo
 # precisa codificar o sinal + como %2B. O README inclui datas dinâmicas em PowerShell.
 @baseUrl = http://127.0.0.1:3003
+@userToken = COLE_O_ACCESS_TOKEN_DO_USUARIO
+@adminToken = COLE_O_ACCESS_TOKEN_DO_ADMIN
+@otherUserToken = COLE_O_ACCESS_TOKEN_DE_OUTRO_USUARIO
 @resourceId = 123e4567-e89b-42d3-a456-426614174000
 @reservationId = 123e4567-e89b-42d3-a456-426614174001
 @startsAt = 2030-01-10T10:00:00Z
@@ -16,8 +24,56 @@
 GET {{baseUrl}}/api/v1/health
 Accept: application/json
 
-### Cadastrar uma sala — 201; repetir o mesmo código retorna 409
+
+
+### Cadastrar usuário — 201; repetir o mesmo e-mail retorna 409
+# Dados fictícios para demonstração local. Cadastro sempre cria role USER.
+# Limite: 5 requisições por minuto por IP. Copie accessToken para userToken.
+POST {{baseUrl}}/api/v1/auth/register
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "Pessoa de demonstração",
+  "email": "pessoa@example.com",
+  "password": "Senha-local-demo-2026!"
+}
+
+### Login de usuário — 200; credenciais inválidas retornam 401
+# Limite: 10 requisições por minuto por IP.
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+  "email": "pessoa@example.com",
+  "password": "Senha-local-demo-2026!"
+}
+
+### Login de administrador — substitua pelas credenciais do .env local
+# Copie accessToken para adminToken. O seed não redefine senhas existentes.
+# Evite salvar ou versionar credenciais reais neste arquivo.
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+  "email": "admin@reserva.local",
+  "password": "COLE_A_SENHA_LOCAL_DO_ADMIN"
+}
+
+### Consultar a identidade autenticada — 200
+GET {{baseUrl}}/api/v1/auth/me
+Authorization: Bearer {{userToken}}
+Accept: application/json
+
+### Consultar recursos sem autenticação — resposta esperada: 401
+GET {{baseUrl}}/api/v1/resources
+Accept: application/json
+
+### Cadastrar uma sala como administrador — 201; repetir o código retorna 409
 POST {{baseUrl}}/api/v1/resources
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Accept: application/json
 
@@ -31,22 +87,27 @@ Accept: application/json
 
 ### Listar recursos — copie um id retornado para resourceId
 GET {{baseUrl}}/api/v1/resources?page=1&limit=10
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
 ### Filtrar salas ativas
 GET {{baseUrl}}/api/v1/resources?type=ROOM&active=true&page=1&limit=10
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
 ### Buscar por texto
 GET {{baseUrl}}/api/v1/resources?q=planejamento&page=1&limit=10
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
 ### Consultar um recurso — substitua resourceId antes de executar
 GET {{baseUrl}}/api/v1/resources/{{resourceId}}
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
 ### Atualizar localização e descrição
 PATCH {{baseUrl}}/api/v1/resources/{{resourceId}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Accept: application/json
 
@@ -57,6 +118,7 @@ Accept: application/json
 
 ### Remover a descrição sem alterar os outros campos
 PATCH {{baseUrl}}/api/v1/resources/{{resourceId}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Accept: application/json
 
@@ -66,88 +128,99 @@ Accept: application/json
 
 ### Consultar disponibilidade — 200; não bloqueia nem guarda o horário
 GET {{baseUrl}}/api/v1/resources/{{resourceId}}/availability?startsAt={{startsAt}}&endsAt={{endsAt}}
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
 ### Criar reserva — 201; copie o id retornado para reservationId
 # O recurso deve estar ativo e o intervalo deve estar livre e no futuro.
+# ownerId e requesterName vêm da conta autenticada; não os envie no corpo.
 # Repita esta requisição sem cancelar para receber 409 por sobreposição.
 POST {{baseUrl}}/api/v1/reservations
+Authorization: Bearer {{userToken}}
 Content-Type: application/json
 Accept: application/json
 
 {
   "resourceId": "{{resourceId}}",
   "title": "Planejamento da equipe",
-  "requesterName": "Pessoa de demonstração",
   "startsAt": "{{startsAt}}",
   "endsAt": "{{endsAt}}"
 }
 
 ### Conferir disponibilidade após reservar — available: false; reason: OVERLAP
 GET {{baseUrl}}/api/v1/resources/{{resourceId}}/availability?startsAt={{startsAt}}&endsAt={{endsAt}}
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
 ### Reserva adjacente — 201 se o horário seguinte também estiver livre
 # Começa exatamente no fim da primeira; o fim de um intervalo não está ocupado.
 # Preserve reservationId com o id da primeira reserva para o cancelamento abaixo.
 POST {{baseUrl}}/api/v1/reservations
+Authorization: Bearer {{userToken}}
 Content-Type: application/json
 Accept: application/json
 
 {
   "resourceId": "{{resourceId}}",
   "title": "Revisão do planejamento",
-  "requesterName": "Outra pessoa de demonstração",
   "startsAt": "{{endsAt}}",
   "endsAt": "{{adjacentEndsAt}}"
 }
 
-### Listar reservas com paginação
+### Listar as próprias reservas com paginação
 GET {{baseUrl}}/api/v1/reservations?page=1&limit=10
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
 ### Listar reservas confirmadas de um recurso
 GET {{baseUrl}}/api/v1/reservations?resourceId={{resourceId}}&status=CONFIRMED&page=1&limit=10
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
 ### Consultar a primeira reserva — substitua reservationId antes de executar
 GET {{baseUrl}}/api/v1/reservations/{{reservationId}}
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
 ### Cancelar a primeira reserva — 200; status CANCELLED e cancelledAt preenchido
 # Sem corpo. A reserva deve ainda não ter começado.
 # Repetir retorna 200 e preserva a reserva já cancelada.
 POST {{baseUrl}}/api/v1/reservations/{{reservationId}}/cancel
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
 ### Conferir liberação do primeiro intervalo — available: true; reason: AVAILABLE
 # A reserva adjacente não bloqueia este intervalo.
 GET {{baseUrl}}/api/v1/resources/{{resourceId}}/availability?startsAt={{startsAt}}&endsAt={{endsAt}}
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
 ### Consultar histórico de cancelamentos
 GET {{baseUrl}}/api/v1/reservations?resourceId={{resourceId}}&status=CANCELLED&page=1&limit=10
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
 ### Intervalo invertido — resposta esperada: 400
 POST {{baseUrl}}/api/v1/reservations
+Authorization: Bearer {{userToken}}
 Content-Type: application/json
 Accept: application/json
 
 {
   "resourceId": "{{resourceId}}",
   "title": "Intervalo inválido",
-  "requesterName": "Pessoa de demonstração",
   "startsAt": "{{endsAt}}",
   "endsAt": "{{startsAt}}"
 }
 
 ### Data sem fuso horário — resposta esperada: 400
 GET {{baseUrl}}/api/v1/resources/{{resourceId}}/availability?startsAt=2030-01-10T10:00:00&endsAt=2030-01-10T11:00:00
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
 ### Inativar um recurso — preserva as reservas existentes
 PATCH {{baseUrl}}/api/v1/resources/{{resourceId}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Accept: application/json
 
@@ -157,27 +230,30 @@ Accept: application/json
 
 ### Disponibilidade do recurso inativo — available: false; reason: RESOURCE_INACTIVE
 GET {{baseUrl}}/api/v1/resources/{{resourceId}}/availability?startsAt={{startsAt}}&endsAt={{endsAt}}
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
 ### Reserva em recurso inativo — resposta esperada: 409
 POST {{baseUrl}}/api/v1/reservations
+Authorization: Bearer {{userToken}}
 Content-Type: application/json
 Accept: application/json
 
 {
   "resourceId": "{{resourceId}}",
   "title": "Tentativa em recurso inativo",
-  "requesterName": "Pessoa de demonstração",
   "startsAt": "{{startsAt}}",
   "endsAt": "{{endsAt}}"
 }
 
 ### Listar recursos inativos
 GET {{baseUrl}}/api/v1/resources?active=false&page=1&limit=10
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
 ### Reativar o recurso após a demonstração
 PATCH {{baseUrl}}/api/v1/resources/{{resourceId}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Accept: application/json
 
@@ -187,6 +263,7 @@ Accept: application/json
 
 ### PATCH vazio — resposta esperada: 400
 PATCH {{baseUrl}}/api/v1/resources/{{resourceId}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Accept: application/json
 
@@ -194,6 +271,7 @@ Accept: application/json
 
 ### Cadastro com nome inválido — resposta esperada: 400
 POST {{baseUrl}}/api/v1/resources
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Accept: application/json
 
@@ -206,8 +284,49 @@ Accept: application/json
 
 ### Consulta com UUID inválido — resposta esperada: 400
 GET {{baseUrl}}/api/v1/resources/id-invalido
+Authorization: Bearer {{userToken}}
 Accept: application/json
 
-### Consultar o contrato OpenAPI em JSON
+### Listar todas as reservas como administrador, inclusive as legadas sem dono
+GET {{baseUrl}}/api/v1/reservations?page=1&limit=10
+Authorization: Bearer {{adminToken}}
+Accept: application/json
+
+### Consultar a reserva usando outra conta USER — resposta esperada: 404
+# Preencha otherUserToken após cadastrar ou autenticar uma segunda conta.
+GET {{baseUrl}}/api/v1/reservations/{{reservationId}}
+Authorization: Bearer {{otherUserToken}}
+Accept: application/json
+
+### Tentar cancelar a reserva usando outra conta USER — resposta esperada: 404
+POST {{baseUrl}}/api/v1/reservations/{{reservationId}}/cancel
+Authorization: Bearer {{otherUserToken}}
+Accept: application/json
+
+### Tentar editar recurso como USER — resposta esperada: 403
+PATCH {{baseUrl}}/api/v1/resources/{{resourceId}}
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "active": false
+}
+
+### Enviar solicitante no corpo da reserva — resposta esperada: 400
+POST {{baseUrl}}/api/v1/reservations
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "resourceId": "{{resourceId}}",
+  "title": "Campos controlados pelo servidor",
+  "requesterName": "Nome enviado pelo cliente",
+  "startsAt": "{{startsAt}}",
+  "endsAt": "{{endsAt}}"
+}
+
+### Consultar o contrato OpenAPI em JSON — público
 GET {{baseUrl}}/docs-json
 Accept: application/json

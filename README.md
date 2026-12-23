@@ -2,12 +2,13 @@
 
 Backend para gerenciar salas e equipamentos e reservar esses recursos sem conflitos de horário, inclusive quando as solicitações chegam simultaneamente. O projeto é desenvolvido em pequenas entregas, com revisão a cada etapa.
 
-**Etapa atual — 0.2.0:** cadastro de recursos, consulta de disponibilidade, criação, consulta e cancelamento de reservas, com proteção contra sobreposição no PostgreSQL. A API possui validação de entradas, documentação OpenAPI e testes. Autenticação e permissões ficam para a próxima etapa.
+**Etapa atual — 0.3.0:** autenticação com JWT, permissões de usuário e administrador e reservas vinculadas à identidade autenticada. A API mantém cadastro de recursos, disponibilidade, criação e cancelamento de reservas, validação de entradas, documentação OpenAPI e proteção contra sobreposição no PostgreSQL.
 
 ## Tecnologias
 
 - NestJS 12 e TypeScript 5.9 para a aplicação e os contratos HTTP.
 - PostgreSQL 17 e Prisma 7 para persistência e migrações.
+- JWT para autenticação e Argon2id para o armazenamento de senhas como hashes.
 - Docker Compose para os bancos de desenvolvimento e de testes.
 - Swagger/OpenAPI para explorar e executar requisições.
 - Node.js Test Runner, Nest Testing e Supertest para os testes.
@@ -18,7 +19,7 @@ Requisitos: Node.js 24.11 ou superior, npm e Docker com suporte a Compose. Execu
 
 ```powershell
 npm ci
-Copy-Item .env.example .env
+npm run setup:local
 npm run db:up
 npm run db:migrate
 npm run db:generate
@@ -27,18 +28,27 @@ npm run db:seed
 npm run dev
 ```
 
-Use `npm ci` para instalar as versões registradas no `package-lock.json`. O comando `Copy-Item` é necessário apenas na primeira configuração; preserve seu `.env` se ele já existir.
+Use `npm ci` para instalar as versões registradas no `package-lock.json`. O comando `setup:local` cria o `.env` a partir do exemplo, caso ainda não exista, e preenche somente os valores ausentes ou vazios de `JWT_SECRET` e das variáveis `SEED_ADMIN_*`. Ele gera um segredo JWT e uma senha aleatórios, preserva configurações existentes e não imprime os segredos. O `.env` é ignorado pelo Git.
 
-O seed adiciona três recursos fictícios. Ele pode ser executado novamente sem duplicar esses registros ou sobrescrever alterações feitas neles.
+O seed adiciona três recursos fictícios e pode ser executado novamente sem duplicá-los ou sobrescrever alterações feitas neles. Com as variáveis `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` e, opcionalmente, `SEED_ADMIN_NAME` configuradas, também cria uma conta `ADMIN`. As credenciais geradas pelo `setup:local` ficam nessas variáveis do `.env`; use-as para fazer login pelo Swagger.
 
-Se você já executou a primeira etapa, mantenha o `.env` e o banco existentes. Com o Docker em funcionamento, aplique a nova migração e reinicie a API:
+Criar um administrador é opcional: sem essas credenciais, o seed cria somente recursos. A senha deve ter de 12 a 128 caracteres; o nome padrão, quando omitido, é `Administrador Demo`. O `setup:local` preenche o e-mail `admin@reserva.local` e o nome `Administrador Demo` quando estiverem vazios. Repetir o seed não altera nome, senha ou papel de contas existentes e não promove uma conta `USER`; escolha um e-mail ainda não cadastrado para criar o administrador.
+
+Se você já executou as etapas anteriores, mantenha o `.env` e o banco existentes. Com o Docker em funcionamento, atualize as dependências, complete a configuração local, aplique a migração e reinicie a API:
 
 ```powershell
+npm ci
+npm run setup:local
 npm run db:migrate
 npm run db:generate
 npm run build
+npm run db:seed
 npm run dev
 ```
+
+A migração de autenticação preserva os recursos e as reservas. Reservas criadas antes desta etapa continuam com `ownerId: null`, acessíveis somente a administradores; não são atribuídas automaticamente a alguém pelo nome do solicitante. Se confirmadas, continuam ocupando seus horários.
+
+Para configurar manualmente, copie o `.env.example` somente se não houver `.env` e preencha `JWT_SECRET` com um segredo aleatório exclusivo de pelo menos 32 caracteres. Preserve esse segredo entre reinícios; trocá-lo invalida os tokens emitidos anteriormente. O arquivo de exemplo deixa o segredo e as credenciais de administrador vazios.
 
 `db:migrate` executa `prisma migrate deploy`. A migração de reservas contém SQL específico do PostgreSQL para impedir sobreposições; use as migrações versionadas, sem substituir esse fluxo por `prisma db push` ou resetar o banco. Os detalhes estão em [docs/architecture.md](docs/architecture.md).
 
@@ -50,24 +60,29 @@ npm run dev
 | PostgreSQL de desenvolvimento | `127.0.0.1:55432` |
 | PostgreSQL descartável de testes | `127.0.0.1:55433` |
 
-O Compose executa apenas o banco; a API roda pelo Node.js. Como esta etapa ainda não possui autenticação, a aplicação e as portas dos bancos ficam limitadas a `127.0.0.1`. As credenciais do `.env.example` são exclusivas da demonstração local e não devem ser usadas em produção.
+O Compose executa apenas o banco; a API roda pelo Node.js. A aplicação permanece uma demonstração local, com API e portas dos bancos limitadas a `127.0.0.1`. As credenciais de banco do `.env.example` são exclusivas desse ambiente. A configuração para publicação será uma etapa separada.
 
 ## Revisar pelo Swagger
 
-1. Abra `/docs`, execute `GET /api/v1/resources?active=true` e copie o `id` de um recurso.
-2. Em `GET /api/v1/resources/{id}/availability`, consulte um intervalo futuro, com início e fim no formato ISO 8601 com fuso horário.
-3. Em `POST /api/v1/reservations`, informe esse recurso, um título, o nome do solicitante e o intervalo. Guarde o `id` da reserva retornada com status `CONFIRMED`.
-4. Repita a criação com um horário sobreposto para conferir a resposta `409`. Consulte a disponibilidade para ver `available: false` e `reason: "OVERLAP"`.
-5. Execute `POST /api/v1/reservations/{id}/cancel`: a reserva passa a `CANCELLED`, permanece no histórico e libera o intervalo. Repetir o cancelamento retorna a mesma reserva.
-6. Consulte a disponibilidade novamente e confira a listagem em `GET /api/v1/reservations`, com os filtros `resourceId` e `status`.
+1. Abra `/docs` e execute `POST /api/v1/auth/register` com nome, e-mail e senha de demonstração. O cadastro cria um usuário com papel `USER` e retorna `accessToken` e os dados públicos da conta. Para uma conta existente, use `POST /api/v1/auth/login`.
+2. Clique em **Authorize**, cole somente o valor de `accessToken`, sem o prefixo `Bearer`, e confirme. O Swagger acrescenta esse prefixo às requisições protegidas. Confira sua identidade em `GET /api/v1/auth/me`.
+3. Execute `GET /api/v1/resources?active=true` e copie o `id` de um recurso do seed. Em `GET /api/v1/resources/{id}/availability`, consulte um intervalo futuro em ISO 8601 com fuso horário.
+4. Em `POST /api/v1/reservations`, informe apenas `resourceId`, `title`, `startsAt` e `endsAt`. O dono e o nome do solicitante vêm da conta autenticada. Guarde o `id` da reserva retornada com status `CONFIRMED`.
+5. Repita a criação com um horário sobreposto para conferir a resposta `409`. Consulte a disponibilidade para ver `available: false` e `reason: "OVERLAP"`.
+6. Execute `POST /api/v1/reservations/{id}/cancel`: a reserva passa a `CANCELLED`, permanece no histórico e libera o intervalo. Repetir o cancelamento retorna a mesma reserva.
+7. Consulte sua listagem em `GET /api/v1/reservations`. Uma segunda conta `USER` não vê essas reservas e recebe `404` ao tentar consultá-las ou cancelá-las pelo ID. Entre como administrador para consultar todas as reservas e cadastrar ou editar recursos.
 
-Também há exemplos em [docs/requests.http](docs/requests.http), compatíveis com clientes que executam arquivos HTTP. Substitua `resourceId` pelo ID de um recurso, `reservationId` pelo ID de uma reserva e as datas por um intervalo futuro. Os exemplos usam dados fictícios; `requesterName` ainda não representa um usuário autenticado.
+O token expira após 15 minutos. Faça login novamente e substitua o token no **Authorize** quando receber `401` por expiração. Esta etapa não possui refresh token, logout no servidor ou recuperação de senha.
 
-Para gerar datas futuras e criar uma reserva pelo PowerShell:
+Também há exemplos em [docs/requests.http](docs/requests.http), compatíveis com clientes que executam arquivos HTTP. Cole os tokens nos campos indicados, substitua os UUIDs pelos IDs retornados e escolha um intervalo futuro. Os valores de senha e e-mail dos exemplos são fictícios e exclusivos da demonstração local.
+
+Para criar uma reserva pelo PowerShell usando datas futuras, copie um token válido do cadastro ou login:
 
 ```powershell
 $reservaBaseUrl = 'http://127.0.0.1:3003/api/v1'
-$reservaResources = Invoke-RestMethod "$reservaBaseUrl/resources?active=true&page=1&limit=10"
+$reservaToken = Read-Host 'Cole o accessToken'
+$reservaHeaders = @{ Authorization = "Bearer $reservaToken" }
+$reservaResources = Invoke-RestMethod "$reservaBaseUrl/resources?active=true&page=1&limit=10" -Headers $reservaHeaders
 $reservaResourceId = $reservaResources.data[0].id
 if (-not $reservaResourceId) { throw 'Cadastre um recurso ativo antes de continuar.' }
 $reservaStart = [DateTimeOffset]::UtcNow.AddDays(2)
@@ -75,34 +90,64 @@ $reservaEnd = $reservaStart.AddHours(1)
 $reservaPayload = @{
   resourceId = $reservaResourceId
   title = 'Planejamento da equipe'
-  requesterName = 'Pessoa de demonstração'
   startsAt = $reservaStart.ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz")
   endsAt = $reservaEnd.ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz")
 } | ConvertTo-Json
-$reservaCreated = Invoke-RestMethod -Method Post -Uri "$reservaBaseUrl/reservations" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($reservaPayload))
+$reservaCreated = Invoke-RestMethod -Method Post -Uri "$reservaBaseUrl/reservations" -Headers $reservaHeaders -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($reservaPayload))
 $reservaCreated
 ```
 
-Executar novamente apenas a última requisição, usando o mesmo `$reservaPayload`, demonstra o conflito de horário. Para cancelar: `Invoke-RestMethod -Method Post -Uri "$reservaBaseUrl/reservations/$($reservaCreated.id)/cancel"`.
+Executar novamente apenas a última requisição, usando o mesmo `$reservaPayload`, demonstra o conflito de horário. Para cancelar: `Invoke-RestMethod -Method Post -Uri "$reservaBaseUrl/reservations/$($reservaCreated.id)/cancel" -Headers $reservaHeaders`.
 
 ## Contrato da API
 
-Prefixo: `/api/v1`.
+Prefixo: `/api/v1`. Rotas protegidas recebem o cabeçalho `Authorization: Bearer <accessToken>`.
 
-| Método | Caminho | Comportamento |
+| Método | Caminho | Acesso e comportamento |
 | --- | --- | --- |
-| `GET` | `/health` | Consulta a saúde da API. |
-| `POST` | `/resources` | Cadastra um recurso; retorna `201`. |
-| `GET` | `/resources` | Lista recursos com filtros e paginação. |
-| `GET` | `/resources/{id}` | Consulta um recurso pelo UUID. |
-| `PATCH` | `/resources/{id}` | Atualiza os campos informados de um recurso. |
-| `GET` | `/resources/{id}/availability` | Consulta a disponibilidade de um intervalo futuro. |
-| `POST` | `/reservations` | Cria uma reserva confirmada; retorna `201`. |
-| `GET` | `/reservations` | Lista reservas com filtros e paginação. |
-| `GET` | `/reservations/{id}` | Consulta uma reserva pelo UUID. |
-| `POST` | `/reservations/{id}/cancel` | Cancela uma reserva antes do início; retorna `200`. Não recebe corpo. |
+| `GET` | `/health` | Público; consulta a saúde da API. |
+| `POST` | `/auth/register` | Público; cria uma conta `USER` e emite token, com status `201`. |
+| `POST` | `/auth/login` | Público; autentica e emite token, com status `200`. |
+| `GET` | `/auth/me` | Autenticado; retorna `id`, `name`, `email` e `role`. |
+| `POST` | `/resources` | `ADMIN`; cadastra um recurso, com status `201`. |
+| `GET` | `/resources` | `USER` ou `ADMIN`; lista recursos com filtros e paginação. |
+| `GET` | `/resources/{id}` | `USER` ou `ADMIN`; consulta um recurso pelo UUID. |
+| `PATCH` | `/resources/{id}` | `ADMIN`; atualiza os campos informados de um recurso. |
+| `GET` | `/resources/{id}/availability` | `USER` ou `ADMIN`; consulta a disponibilidade de um intervalo futuro. |
+| `POST` | `/reservations` | `USER` ou `ADMIN`; cria uma reserva para a conta autenticada, com status `201`. |
+| `GET` | `/reservations` | `USER` lista somente as próprias reservas; `ADMIN` lista todas. |
+| `GET` | `/reservations/{id}` | Dono ou `ADMIN`; consulta uma reserva pelo UUID. |
+| `POST` | `/reservations/{id}/cancel` | Dono ou `ADMIN`; cancela antes do início, com status `200`. Não recebe corpo. |
 
-Não há endpoint de exclusão nesta etapa. Use `active: false` para inativar um recurso; isso impede novas reservas, mas preserva as existentes. Reservas canceladas também permanecem no histórico.
+O Swagger (`/docs`) e o documento OpenAPI (`/docs-json`) são públicos. Não há endpoint de exclusão nesta etapa. Use `active: false` para inativar um recurso; isso impede novas reservas, mas preserva as existentes. Reservas canceladas também permanecem no histórico.
+
+### Autenticação
+
+| Campo do cadastro | Regra |
+| --- | --- |
+| `name` | De 3 a 100 caracteres; espaços nas extremidades são removidos. |
+| `email` | E-mail válido; espaços nas extremidades são removidos e letras são normalizadas para minúsculas. Deve ser único. |
+| `password` | De 12 a 128 caracteres; não é retornada nas respostas nem armazenada em texto puro. |
+
+O login recebe `email` e `password`. Cadastro e login retornam:
+
+```json
+{
+  "accessToken": "<token emitido pela API>",
+  "tokenType": "Bearer",
+  "expiresIn": 900,
+  "user": {
+    "id": "123e4567-e89b-42d3-a456-426614174002",
+    "name": "Pessoa de demonstração",
+    "email": "pessoa@example.com",
+    "role": "USER"
+  }
+}
+```
+
+O cliente não escolhe o papel no cadastro; enviar `role` ou outros campos extras retorna `400`. Credenciais inválidas no login recebem a mesma resposta `401`, sem indicar se o e-mail está cadastrado.
+
+Cadastro e login têm limites por IP: respectivamente **5 e 10 requisições por minuto**. O excesso retorna `429`. Os contadores ficam em memória, por processo, e reiniciam com a aplicação; não são compartilhados entre instâncias. O servidor não confia em cabeçalhos de proxy nesta configuração local.
 
 ### Recurso
 
@@ -118,7 +163,7 @@ Não há endpoint de exclusão nesta etapa. Use `active: false` para inativar um
 | `createdAt` | Data de criação gerada pela aplicação. |
 | `updatedAt` | Data da última atualização gerada pela aplicação. |
 
-Exemplo de cadastro:
+Exemplo de cadastro, com token de administrador:
 
 ```json
 {
@@ -164,23 +209,26 @@ A listagem retorna os recursos em `data` e os dados de paginação em `meta`:
 | --- | --- |
 | `resourceId` | UUID de um recurso existente e ativo. |
 | `title` | De 3 a 120 caracteres. |
-| `requesterName` | De 3 a 100 caracteres; identificação informada pelo cliente nesta etapa. |
 | `startsAt` | Data futura em ISO 8601, com segundos e fuso `Z` ou offset `±HH:MM`. |
 | `endsAt` | Mesmo formato de `startsAt`; deve ser posterior ao início. |
 
+`ownerId` e `requesterName` são preenchidos pelo servidor a partir da identidade autenticada. Enviar esses campos no corpo retorna `400`. Mesmo administradores criam reservas em nome da própria conta nesta etapa.
+
 As datas aceitam até três casas decimais nos segundos, por exemplo `2030-01-10T10:00:00Z` ou `2030-01-10T07:00:00.000-03:00`. Substitua esses valores por datas futuras ao testar. Datas sem fuso ou sem segundos não são aceitas. A resposta normaliza os instantes para UTC.
 
-A resposta inclui `id`, os campos de cadastro, `status: "CONFIRMED"`, `cancelledAt: null`, `createdAt` e `updatedAt`. O cliente não define status nem os campos gerados pela aplicação. Ao cancelar, o status passa a `CANCELLED` e `cancelledAt` registra o momento da operação.
+A resposta inclui `id`, os campos de cadastro, `ownerId`, `requesterName`, `status: "CONFIRMED"`, `cancelledAt: null`, `createdAt` e `updatedAt`. O cliente não define status nem os campos gerados pela aplicação. Ao cancelar, o status passa a `CANCELLED` e `cancelledAt` registra o momento da operação.
 
-Regras de horário:
+Regras de horário e acesso:
 
 - O intervalo inclui o início e exclui o fim: uma reserva das 10h às 11h permite outra das 11h às 12h.
 - Reservas confirmadas do mesmo recurso não podem se sobrepor, mesmo em requisições simultâneas. O conflito retorna `409`.
 - Recursos diferentes podem ser reservados no mesmo intervalo.
 - Cancelar libera o horário sem excluir a reserva. O cancelamento é idempotente: repetir a operação retorna a reserva já cancelada.
 - Uma reserva confirmada que já começou não pode ser cancelada; a resposta é `409`.
+- Usuários comuns consultam e cancelam somente as próprias reservas. Para eles, uma reserva de outra pessoa ou sem dono recebe `404`, assim como um ID inexistente.
+- Administradores podem consultar e cancelar qualquer reserva, respeitando as mesmas regras de horário.
 
-`GET /reservations` aceita `resourceId` (UUID), `status` (`CONFIRMED` ou `CANCELLED`) e os mesmos limites de `page` e `limit` da listagem de recursos. A resposta também usa `data` e `meta`, com reservas ordenadas pelo início e, em caso de empate, pelo ID, ambos em ordem crescente.
+`GET /reservations` aceita `resourceId` (UUID), `status` (`CONFIRMED` ou `CANCELLED`) e os mesmos limites de `page` e `limit` da listagem de recursos. A resposta também usa `data` e `meta`, com reservas ordenadas pelo início e, em caso de empate, pelo ID, ambos em ordem crescente. A paginação e a contagem consideram apenas as reservas que a conta pode acessar.
 
 ### Disponibilidade
 
@@ -202,15 +250,18 @@ Regras de horário:
 | `OVERLAP` | Existe uma reserva confirmada sobreposta; `available: false`. |
 | `RESOURCE_INACTIVE` | O recurso está inativo; `available: false`. |
 
-A consulta não bloqueia nem guarda a vaga. Outra solicitação pode reservar o horário antes de você confirmar; a criação revalida as regras e o banco garante a ausência de sobreposição.
+A consulta considera todas as reservas confirmadas do recurso, inclusive as de outros usuários e as legadas sem dono, sem retornar a identidade ou os dados dessas reservas. Ela não bloqueia nem guarda a vaga. Outra solicitação pode reservar o horário antes de você confirmar; a criação revalida as regras e o banco garante a ausência de sobreposição.
 
 ### Respostas de erro
 
 | Status | Situação |
 | --- | --- |
-| `400 Bad Request` | Dados ou parâmetros inválidos, UUID inválido, PATCH vazio ou intervalo inválido/passado. |
-| `404 Not Found` | O UUID é válido, mas o recurso ou a reserva consultada não existe. |
-| `409 Conflict` | Código de recurso duplicado, recurso inativo no cadastro da reserva, sobreposição de reservas ou tentativa de cancelar uma reserva confirmada já iniciada. |
+| `400 Bad Request` | Dados ou parâmetros inválidos, campos extras, UUID inválido, PATCH vazio ou intervalo inválido/passado. |
+| `401 Unauthorized` | Credenciais de login inválidas ou token ausente, inválido ou expirado em uma rota protegida. |
+| `403 Forbidden` | Conta autenticada sem papel `ADMIN` tenta cadastrar ou editar recursos. |
+| `404 Not Found` | Recurso ou reserva inexistente; também usado para reservas fora do acesso da conta autenticada. |
+| `409 Conflict` | E-mail ou código de recurso duplicado, recurso inativo no cadastro da reserva, sobreposição de reservas ou tentativa de cancelar uma reserva confirmada já iniciada. |
+| `429 Too Many Requests` | Limite de cadastro ou login por IP excedido. |
 
 ## Verificação
 
@@ -225,15 +276,12 @@ npm run build
 
 O serviço de banco de testes pertence ao profile `test` do Compose e não é iniciado pelo comando de desenvolvimento `npm run db:up`.
 
-Na versão 0.2.0, passaram 26 testes unitários e 33 cenários de integração com PostgreSQL real (o Node também contabiliza os dois testes que agrupam os cenários, mostrando 35 no total E2E). A cobertura inclui recursos, validação de intervalos e fusos, disponibilidade, cancelamento, requisições simultâneas e gravações diretas no banco que tentam violar a restrição de sobreposição. A checagem de tipos e o build também passaram.
+Na versão 0.3.0, passaram 31 testes unitários e 50 cenários de integração com PostgreSQL real (o Node também conta os três agrupadores, exibindo 53 no total E2E). A cobertura inclui autenticação, permissões, isolamento entre usuários, reservas legadas, limites de tentativas e a proteção contra conflitos de horário. A checagem de tipos e o build também passaram.
 
 O CLI, o cliente e o adapter do Prisma estão fixados na versão 7.10.1. Os overrides de `effect` e `mysql2` atualizam dependências transitivas do CLI para versões corrigidas, mantendo essa linha do Prisma.
 
 ## Próximas etapas
 
-Após a revisão das reservas:
+Após a revisão da autenticação, a próxima entrega poderá preparar a aplicação para publicação e revisar a configuração do ambiente. Isso ainda não está implementado. Não há interface de usuário final, integração de pagamentos, recuperação de senha, refresh token ou revogação individual de tokens; o Swagger é a interface de documentação e revisão da API.
 
-1. Adicionar autenticação e permissões de usuário e administrador, associando as reservas a usuários autenticados.
-2. Preparar a aplicação para publicação e revisar a configuração do ambiente.
-
-Essas funcionalidades ainda não estão implementadas. Não há interface de usuário final nem integração de pagamentos; o Swagger é a interface de documentação e revisão da API. A arquitetura atual e a proteção contra conflitos estão descritas em [docs/architecture.md](docs/architecture.md).
+A arquitetura atual, o controle de acesso e a proteção contra conflitos estão descritos em [docs/architecture.md](docs/architecture.md).
