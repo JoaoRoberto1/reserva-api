@@ -1,0 +1,17 @@
+# Allow only build inputs; local secrets, Git, screenshots and logs never enter the context.
+**
+!Dockerfile
+!.dockerignore
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.build.json
+!nest-cli.json
+!prisma.config.ts
+!prisma/
+!prisma/**
+!src/
+!src/**
+src/generated/
+!scripts/
+!scripts/seed.cjs

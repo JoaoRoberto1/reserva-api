@@ -16,8 +16,9 @@ export function getEnvironment() {
     throw new Error('PORT deve ser um número inteiro entre 1 e 65535.');
   }
   const host = process.env.HOST ?? '127.0.0.1';
-  if (!['127.0.0.1', 'localhost', '::1'].includes(host)) {
-    throw new Error('Esta etapa local aceita HOST 127.0.0.1, localhost ou ::1.');
+  const containerHost = process.env.CONTAINERIZED === 'true' && host === '0.0.0.0';
+  if (!['127.0.0.1', 'localhost', '::1'].includes(host) && !containerHost) {
+    throw new Error('Use HOST local (127.0.0.1, localhost ou ::1), ou 0.0.0.0 somente com CONTAINERIZED=true no Docker.');
   }
   return { databaseUrl, port: Number(rawPort), host };
 }

@@ -1,6 +1,56 @@
 name: reserva-api
 
 services:
+  api:
+    profiles: ["app"]
+    image: reserva-api:local
+    build:
+      context: .
+      target: runtime
+    init: true
+    environment:
+      DATABASE_URL: postgresql://reserva:reserva_local@postgres:5432/reserva?schema=public
+      JWT_SECRET: ${JWT_SECRET:-}
+      HOST: 0.0.0.0
+      CONTAINERIZED: "true"
+      PORT: "3003"
+    ports:
+      - "127.0.0.1:3003:3003"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/api/v1/health', { signal: AbortSignal.timeout(2000) }).then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1));"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  migrate:
+    profiles: ["app"]
+    image: reserva-api-migrate:local
+    build:
+      context: .
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://reserva:reserva_local@postgres:5432/reserva?schema=public
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      SEED_ADMIN_NAME: ${SEED_ADMIN_NAME:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
   postgres:
     image: postgres:17-alpine
     environment:
