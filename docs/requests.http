@@ -1,0 +1,97 @@
+# Inicie a API com npm run dev antes de executar estas requisições.
+# Depois de cadastrar ou listar um recurso, cole o id retornado em resourceId.
+# O UUID abaixo é apenas um exemplo válido e não corresponde a um registro do seed.
+@baseUrl = http://127.0.0.1:3003
+@resourceId = 123e4567-e89b-42d3-a456-426614174000
+
+### Saúde da aplicação
+GET {{baseUrl}}/api/v1/health
+Accept: application/json
+
+### Cadastrar uma sala — 201; repetir o mesmo código retorna 409
+POST {{baseUrl}}/api/v1/resources
+Content-Type: application/json
+Accept: application/json
+
+{
+  "code": " sala-demo-api ",
+  "name": "Sala de planejamento",
+  "type": "ROOM",
+  "location": "Fortaleza — segundo andar",
+  "description": "Sala para reuniões da equipe, com monitor e quadro branco."
+}
+
+### Listar recursos — copie um id retornado para resourceId
+GET {{baseUrl}}/api/v1/resources?page=1&limit=10
+Accept: application/json
+
+### Filtrar salas ativas
+GET {{baseUrl}}/api/v1/resources?type=ROOM&active=true&page=1&limit=10
+Accept: application/json
+
+### Buscar por texto
+GET {{baseUrl}}/api/v1/resources?q=planejamento&page=1&limit=10
+Accept: application/json
+
+### Consultar um recurso — substitua resourceId antes de executar
+GET {{baseUrl}}/api/v1/resources/{{resourceId}}
+Accept: application/json
+
+### Atualizar localização e descrição
+PATCH {{baseUrl}}/api/v1/resources/{{resourceId}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "location": "Fortaleza — terceiro andar",
+  "description": "Sala realocada para o terceiro andar."
+}
+
+### Remover a descrição sem alterar os outros campos
+PATCH {{baseUrl}}/api/v1/resources/{{resourceId}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "description": null
+}
+
+### Inativar um recurso
+PATCH {{baseUrl}}/api/v1/resources/{{resourceId}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "active": false
+}
+
+### Listar recursos inativos
+GET {{baseUrl}}/api/v1/resources?active=false&page=1&limit=10
+Accept: application/json
+
+### PATCH vazio — resposta esperada: 400
+PATCH {{baseUrl}}/api/v1/resources/{{resourceId}}
+Content-Type: application/json
+Accept: application/json
+
+{}
+
+### Cadastro com nome inválido — resposta esperada: 400
+POST {{baseUrl}}/api/v1/resources
+Content-Type: application/json
+Accept: application/json
+
+{
+  "code": "EQ-DEMO-API",
+  "name": "TV",
+  "type": "EQUIPMENT",
+  "location": "Fortaleza — recepção"
+}
+
+### Consulta com UUID inválido — resposta esperada: 400
+GET {{baseUrl}}/api/v1/resources/id-invalido
+Accept: application/json
+
+### Consultar o contrato OpenAPI em JSON
+GET {{baseUrl}}/docs-json
+Accept: application/json
