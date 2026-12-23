@@ -1,0 +1,40 @@
+name: reserva-api
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: reserva
+      POSTGRES_PASSWORD: reserva_local
+      POSTGRES_DB: reserva
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reserva -d reserva"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  postgres-test:
+    image: postgres:17-alpine
+    profiles: ["test"]
+    environment:
+      POSTGRES_USER: reserva_test
+      POSTGRES_PASSWORD: reserva_test_local
+      POSTGRES_DB: reserva_test
+    ports:
+      - "127.0.0.1:55433:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reserva_test -d reserva_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+volumes:
+  postgres-data:

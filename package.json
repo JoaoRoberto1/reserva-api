@@ -1,0 +1,54 @@
+{
+  "name": "reserva-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "API de reservas de salas e equipamentos. Primeira etapa: cadastro de recursos.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "scripts": {
+    "dev": "nest start --watch",
+    "build": "prisma generate && nest build",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "db:up": "docker compose up -d --wait postgres",
+    "db:migrate": "prisma migrate deploy",
+    "db:generate": "prisma generate",
+    "db:seed": "node scripts/seed.cjs",
+    "db:studio": "prisma studio",
+    "test:build": "tsc -p tsconfig.test.json",
+    "test": "npm run test:build && node --test dist-test/test/unit/*.spec.js",
+    "test:e2e": "node scripts/test-e2e.cjs"
+  },
+  "dependencies": {
+    "@nestjs/common": "12.7.6",
+    "@nestjs/core": "12.7.6",
+    "@nestjs/platform-express": "12.7.6",
+    "@nestjs/swagger": "12.2.0",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "class-transformer": "0.5.1",
+    "class-validator": "0.14.3",
+    "dotenv": "18.0.10",
+    "helmet": "9.0.0",
+    "pg": "8.23.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "overrides": {
+    "@prisma/config": { "effect": "3.22.6" },
+    "prisma": { "mysql2": "3.27.0" }
+  },
+  "devDependencies": {
+    "@nestjs/cli": "12.1.0",
+    "@nestjs/testing": "12.7.6",
+    "@types/express": "5.0.6",
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "@types/supertest": "7.2.1",
+    "prisma": "7.10.1",
+    "supertest": "7.3.2",
+    "typescript": "5.9.3"
+  }
+}

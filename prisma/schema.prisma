@@ -1,0 +1,30 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ResourceType {
+  ROOM
+  EQUIPMENT
+}
+
+model Resource {
+  id          String       @id @default(uuid()) @db.Uuid
+  code        String       @unique @db.VarChar(32)
+  name        String       @db.VarChar(100)
+  type        ResourceType
+  location    String       @db.VarChar(120)
+  description String?      @db.VarChar(1000)
+  active      Boolean      @default(true)
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@index([type, active])
+  @@index([createdAt, id])
+  @@map("resources")
+}
